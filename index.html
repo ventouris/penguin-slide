@@ -357,8 +357,12 @@ const trail=new T.Mesh(trG,new T.MeshBasicMaterial({color:'#5b9fd0',transparent:
 
 /* ---------- sound ---------- */
 let AC,wind,windF,windG,master,snd=store.get('snd',true);
-function audio(){if(AC){AC.state=='suspended'&&AC.resume();return}try{AC=new (window.AudioContext||window.webkitAudioContext)();master=AC.createGain();master.gain.value=snd?.8:0;master.connect(AC.destination);
- const b=AC.createBuffer(1,AC.sampleRate*2,AC.sampleRate),a=b.getChannelData(0);let l=0;for(let i=0;i<a.length;i++){l=l*.86+(Math.random()*2-1)*.14;a[i]=l*2.4}wind=AC.createBufferSource();wind.buffer=b;wind.loop=true;windF=AC.createBiquadFilter();windF.type='bandpass';windF.Q.value=.6;windG=AC.createGain();windG.gain.value=0;wind.connect(windF).connect(windG).connect(master);wind.start()}catch{AC=null}}
+// iPhone/iPad: 'playback' keeps the game audible when the device is in silent mode; the in-game button still mutes it
+const session=()=>{try{if(navigator.audioSession)navigator.audioSession.type=snd?'playback':'ambient'}catch{}};
+// Safari can also leave the context 'interrupted' (after a call, Siri or an app switch), not only 'suspended'
+const wake=()=>{if(AC&&AC.state!='running')AC.resume().catch(()=>{})};
+function audio(){session();if(AC){wake();return}try{AC=new (window.AudioContext||window.webkitAudioContext)();master=AC.createGain();master.gain.value=snd?.8:0;master.connect(AC.destination);
+ const b=AC.createBuffer(1,AC.sampleRate*2,AC.sampleRate),a=b.getChannelData(0);let l=0;for(let i=0;i<a.length;i++){l=l*.86+(Math.random()*2-1)*.14;a[i]=l*2.4}wind=AC.createBufferSource();wind.buffer=b;wind.loop=true;windF=AC.createBiquadFilter();windF.type='bandpass';windF.Q.value=.6;windG=AC.createGain();windG.gain.value=0;wind.connect(windF).connect(windG).connect(master);wind.start();wake()}catch{AC=null}}
 const tone=(f1,f2,t,type='sine',v=.2,w=0)=>{if(!AC)return;const n=AC.currentTime+w,o=AC.createOscillator(),g=AC.createGain();o.type=type;o.frequency.setValueAtTime(f1,n);o.frequency.exponentialRampToValueAtTime(f2,n+t);g.gain.setValueAtTime(0.0001,n);g.gain.exponentialRampToValueAtTime(v,n+.015);g.gain.exponentialRampToValueAtTime(.0001,n+t);o.connect(g).connect(master);o.start(n);o.stop(n+t+.05)};
 function weee(len=1.1,v=.2){if(!AC)return;const n=AC.currentTime,o=AC.createOscillator(),vib=AC.createOscillator(),vg=AC.createGain(),out=AC.createGain();o.type='sawtooth';o.frequency.setValueAtTime(330,n);o.frequency.exponentialRampToValueAtTime(620,n+.28);o.frequency.linearRampToValueAtTime(700,n+len*.6);o.frequency.exponentialRampToValueAtTime(430,n+len);vib.frequency.value=6.5;vg.gain.value=12;vib.connect(vg).connect(o.frequency);
  for(const [a,b,g,q] of [[330,360,1,5],[800,2500,.55,9],[2300,3200,.3,10]]){const f=AC.createBiquadFilter(),k=AC.createGain();f.type='bandpass';f.Q.value=q;f.frequency.setValueAtTime(a,n);f.frequency.exponentialRampToValueAtTime(b,n+.2);k.gain.value=g;o.connect(f).connect(k).connect(out)}
@@ -459,8 +463,10 @@ const key=(e,on)=>{const c=e.code;if(c=='ArrowLeft'||c=='KeyA')keys.L=on;else if
 addEventListener('keydown',e=>key(e,true));addEventListener('keyup',e=>key(e,false));addEventListener('blur',()=>{keys={};ptr=null});
 $('push').onclick=push;$('again').onclick=()=>{audio();ready();size()};$('bMenu').onclick=()=>openMenu(false);$('close').onclick=()=>{ready();size()};
 const sndUI=()=>{$('waves').toggleAttribute('hidden',!snd);$('waves').style.display=snd?'':'none';$('cross').removeAttribute('hidden');$('cross').style.display=snd?'none':'';$('bSnd').setAttribute('aria-pressed',snd)};
-$('bSnd').onclick=()=>{snd=!snd;store.set('snd',snd);audio();if(master)master.gain.value=snd?.8:0;sndUI()};sndUI();
-document.addEventListener('visibilitychange',()=>{if(AC)document.hidden?AC.suspend():AC.resume()});addEventListener('resize',size);
+$('bSnd').onclick=()=>{snd=!snd;store.set('snd',snd);audio();if(master)master.gain.value=snd?.8:0;sndUI();if(snd)tone(620,990,.2,'sine',.3)};sndUI();
+// touch browsers only unlock sound on the END of a touch, so pointerdown alone is not enough
+for(const n of ['touchend','click','keydown'])document.addEventListener(n,()=>{if(snd)audio()},true);
+document.addEventListener('visibilitychange',()=>{if(AC)document.hidden?AC.suspend().catch(()=>{}):wake()});addEventListener('resize',size);
 
 /* ---------- menu pictures, one per frame, then start ---------- */
 const ts=new T.Scene(),tc=new T.PerspectiveCamera(30,1.5,.1,4000),tl=new T.DirectionalLight(0xffffff,3),th=new T.HemisphereLight(0xffffff,0xffffff,1.1),tk=new T.Mesh(sky.geometry,skyM);ts.add(tl,th,tk);tc.position.set(0,.5,2.75);tc.lookAt(0,.4,0);
